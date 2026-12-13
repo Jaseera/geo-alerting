@@ -1,0 +1,102 @@
+# Fixed project name: a later release bundle addresses the SAME containers and volume,
+# which is what makes a one-instance-at-a-time upgrade possible from the new bundle directory.
+name: geofence
+
+x-api: &api
+  restart: unless-stopped
+  depends_on:
+    db: { condition: service_healthy }
+  environment:
+    SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/geofence
+    SPRING_DATASOURCE_USERNAME: geofence
+    DB_PASSWORD_FILE: /run/dbsecret/password
+    APP_USERS_FILE: /run/secrets/users.json
+    APP_MODE: server
+  secrets: [users.json]
+  volumes:
+    - dbsecret:/run/dbsecret:ro
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  tmpfs: [/tmp]
+  mem_limit: 1200m
+  stop_grace_period: 30s
+  logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+
+services:
+  db:
+    image: postgres:16.10-alpine
+    restart: unless-stopped
+    # The DB password is generated ON THE TARGET at first start (never in an image or the repo)
+    # into a volume that only db, api and tools mount.
+    entrypoint: ["sh", "-c", "[ -s /run/dbsecret/password ] || (umask 022; cat /proc/sys/kernel/random/uuid > /run/dbsecret/password); exec docker-entrypoint.sh postgres -c max_connections=100 -c shared_buffers=512MB -c lock_timeout=0"]
+    environment:
+      POSTGRES_DB: geofence
+      POSTGRES_USER: geofence
+      POSTGRES_PASSWORD_FILE: /run/dbsecret/password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - dbsecret:/run/dbsecret
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U geofence -d geofence"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 2g
+    security_opt: [no-new-privileges:true]
+    logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+
+  api1:
+    <<: *api
+    image: geofence-api:${API1_VERSION:-1.0.0}
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/geofence
+      SPRING_DATASOURCE_USERNAME: geofence
+      DB_PASSWORD_FILE: /run/dbsecret/password
+      APP_USERS_FILE: /run/secrets/users.json
+      APP_MODE: server
+      INSTANCE_NAME: api1
+
+  api2:
+    <<: *api
+    image: geofence-api:${API2_VERSION:-1.0.0}
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/geofence
+      SPRING_DATASOURCE_USERNAME: geofence
+      DB_PASSWORD_FILE: /run/dbsecret/password
+      APP_USERS_FILE: /run/secrets/users.json
+      APP_MODE: server
+      INSTANCE_NAME: api2
+
+  console:
+    image: geofence-console:${CONSOLE_VERSION:-1.0.0}
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    depends_on: [api1, api2]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+
+  # One-shot tools (profile "tools": never started by "up").
+  migrate:
+    profiles: [tools]
+    image: geofence-api:${TOOLS_VERSION:-1.0.0}
+    environment:
+      APP_MODE: migrate
+      APP_MIGRATE_TARGET: ${APP_MIGRATE_TARGET:-latest}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/geofence
+      SPRING_DATASOURCE_USERNAME: geofence
+      DB_PASSWORD_FILE: /run/dbsecret/password
+    volumes: [dbsecret:/run/dbsecret:ro]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+
+
+secrets:
+  users.json:
+    file: ./secrets/users.json
+
+volumes:
+  pgdata: { name: geofence_pgdata }
+  dbsecret: { name: geofence_dbsecret }
