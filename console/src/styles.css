@@ -1,0 +1,72 @@
+/* System fonts only: no web fonts are fetched. Contrast checked for WCAG AA on #0b1220. */
+:root { color-scheme: dark; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #0b1220; color: #e5edf7; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
+button { font: inherit; background: #1e3a5f; color: #fff; border: 1px solid #5b8ac4; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+button:disabled { opacity: .6; }
+button.link { background: none; border: none; color: #93c5fd; text-decoration: underline; padding: 0 2px; }
+/* Visually hidden but read by screen readers. Absolute positioning also takes the element out of the
+   .app grid flow: an in-flow live region took the 1fr row and left the map sized by the alert list. */
+.sr-only, .live-region { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; left: -999px; } .skip:focus { left: 8px; top: 8px; background: #facc15; color: #000; padding: 6px; z-index: 10; }
+.app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+header { display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: #111c2e; border-bottom: 1px solid #24364d; }
+header h1 { font-size: 1.1rem; margin: 0 auto 0 0; }
+.badge { padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+.badge.live { background: #14532d; } .badge.connecting { background: #3f3f46; } .badge.interrupted { background: #7f1d1d; }
+.layout { display: grid; grid-template-columns: 1fr 420px; min-height: 0; }
+/* ---- Map ------------------------------------------------------------------------------------ */
+.map-wrap { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+/* The map canvas is transparent: this gradient is the "sea". Pure CSS, nothing fetched. */
+/* .map-wrap > .map (two classes) beats maplibre-gl.css's `.maplibregl-map { position: relative }`,
+   which loads after this file and would otherwise collapse the map to zero height. */
+.map-wrap > .map { position: absolute; inset: 0; width: 100%; height: 100%;
+  background: radial-gradient(ellipse at 55% 45%, #13263f 0%, #0c1a2d 55%, #070f1c 100%); }
+.map-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  box-shadow: inset 0 0 120px rgba(0, 0, 0, .55); }
+.zone-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  color: #fff; background: rgba(8, 17, 31, .78); border: 1px solid rgba(255, 90, 100, .55); padding: 2px 7px 2px 3px;
+  border-radius: 999px; pointer-events: none; white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.zone-label .zone-id { background: #ff5a64; color: #1a0306; border-radius: 999px; padding: 0 5px; font-size: 10px; }
+.zone-label.advisory { border-color: rgba(245, 184, 74, .55); border-style: dashed; color: #ffe2a8; }
+.zone-label.advisory .zone-id { background: #f5b84a; color: #2a1a00; }
+.map-legend { position: absolute; left: 12px; bottom: 12px; z-index: 2; background: rgba(10, 20, 36, .86);
+  border: 1px solid #26405f; border-radius: 8px; padding: 8px 12px; font-size: 12px; color: #c9d6e6;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .4); backdrop-filter: blur(4px); }
+.map-legend ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: auto auto; gap: 4px 14px; }
+.map-legend li { display: flex; align-items: center; gap: 7px; }
+.legend-count { font-weight: 600; color: #fff; font-size: 12.5px; }
+.sw { display: inline-block; width: 14px; height: 14px; flex: none; }
+.sw.zone { border-radius: 3px; }
+.sw.zone.restricted { background: rgba(255, 90, 100, .2); border: 2px solid #ff5a64; }
+.sw.zone.advisory { background: rgba(245, 184, 74, .12); border: 2px dashed #f5b84a; }
+.sw.arrow { clip-path: polygon(50% 0, 92% 100%, 50% 78%, 8% 100%); }
+.sw.arrow.surface { background: #cfe3f7; } .sw.arrow.air { background: #9db4ff; }
+.sw.ring { border-radius: 50%; border: 2px solid; }
+.sw.ring.alerted { border-color: #ff5a64; background: rgba(255, 90, 100, .2); }
+.sw.ring.selected { border-color: #facc15; background: rgba(250, 204, 21, .2); }
+/* MapLibre controls in the console's dark theme. */
+.maplibregl-ctrl-group { background: rgba(10, 20, 36, .9) !important; border: 1px solid #26405f; box-shadow: 0 4px 14px rgba(0, 0, 0, .4) !important; }
+.maplibregl-ctrl-group button { background-color: transparent; border-radius: 0; padding: 0; }
+.maplibregl-ctrl-group button + button { border-top: 1px solid #26405f; }
+.maplibregl-ctrl-group button:hover { background-color: rgba(91, 138, 196, .25) !important; }
+.maplibregl-ctrl-icon { filter: invert(1) brightness(1.2); }
+.maplibregl-ctrl-scale { background: rgba(10, 20, 36, .8); color: #c9d6e6; border-color: #5b8ac4; }
+aside { overflow: auto; padding: 8px 12px; border-left: 1px solid #24364d; }
+[role=tablist] { display: flex; gap: 4px; margin: 8px 0; } [role=tab][aria-selected=true] { background: #2563eb; }
+.alerts { list-style: none; padding: 0; } .alert { border: 1px solid #24364d; border-left: 5px solid #e5484d; border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; }
+.alert.claimed { border-left-color: #f5a524; } .meta { color: #b6c3d4; font-size: .85rem; } .actions { display: flex; gap: 6px; margin-top: 4px; }
+/* Asset presence on alert cards: shape (● / ○) and text, not colour alone. */
+.presence { display: inline-block; font-size: .8rem; font-weight: 600; padding: 0 7px; border-radius: 999px; margin-top: 2px; }
+.presence.inside { color: #fecaca; background: rgba(255, 90, 100, .18); border: 1px solid rgba(255, 90, 100, .5); }
+.presence.left { color: #bbf7d0; background: rgba(34, 197, 94, .12); border: 1px solid rgba(34, 197, 94, .45); }
+.presence.unknown { color: #b6c3d4; font-weight: 400; }
+.msg { margin: 4px 0 0; color: #fde68a; } .error { color: #fca5a5; }
+.detail { position: relative; border: 1px solid #24364d; padding: 6px 10px; border-radius: 4px; } .detail dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; } .detail dt { color: #b6c3d4; }
+.close { position: absolute; right: 6px; top: 6px; }
+table { border-collapse: collapse; width: 100%; } th, td { border-bottom: 1px solid #24364d; text-align: left; padding: 4px; vertical-align: top; }
+.login { max-width: 320px; margin: 15vh auto; } .login form { display: grid; gap: 6px; } input, textarea { font: inherit; padding: 6px; background: #0f1b2a; color: #fff; border: 1px solid #5b8ac4; border-radius: 4px; }
+dialog { background: #111c2e; color: #e5edf7; border: 1px solid #5b8ac4; max-width: 480px; width: 90%; } dialog form { display: grid; gap: 6px; }
+footer { font-size: .75rem; color: #9fb0c5; padding: 2px 12px; border-top: 1px solid #24364d; }
+.filter { border: none; padding: 0; display: flex; gap: 12px; }
