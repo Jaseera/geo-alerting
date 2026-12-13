@@ -1,0 +1,10 @@
+# Unix line endings in the repository AND in every checkout, on any OS. The images are built from
+# checkouts and run on Linux: shell scripts, nginx.conf, SQL and Dockerfiles must not get CRLF.
+* text=auto eol=lf
+
+# Binary files: never touch.
+*.gz   binary
+*.jar  binary
+*.png  binary
+*.ico  binary
+*.tar  binary
