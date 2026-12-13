@@ -81,6 +81,9 @@ services:
   migrate:
     profiles: [tools]
     image: geofence-api:${TOOLS_VERSION:-1.0.0}
+    # "run migrate" starts the database first (and waits for it) on a fresh install.
+    depends_on:
+      db: { condition: service_healthy }
     environment:
       APP_MODE: migrate
       APP_MIGRATE_TARGET: ${APP_MIGRATE_TARGET:-latest}
