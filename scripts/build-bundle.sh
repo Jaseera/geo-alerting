@@ -13,7 +13,11 @@ rm -rf "$STAGE"; mkdir -p "$STAGE/images" "$STAGE/secrets" "$STAGE/rollback"
 build_tag() {   # $1 = version; builds from the matching git tag in a throw-away worktree
   local v="$1" wt; wt="$(mktemp -d)"
   git -C "$ROOT" worktree add --detach "$wt" "v$v" >/dev/null
-  docker buildx build --platform linux/amd64 --load -t "geofence-api:$v" "$wt/backend"
+  # Remove the worktree even when a build fails.
+  trap "git -C '$ROOT' worktree remove --force '$wt' >/dev/null 2>&1 || true" EXIT
+  # Source code from the tag, build recipe (Dockerfile) from this checkout, so a fix to the
+  # recipe applies to every version in the bundle without changing the tagged code.
+  docker buildx build --platform linux/amd64 --load -f "$ROOT/backend/Dockerfile" -t "geofence-api:$v" "$wt/backend"
   docker buildx build --platform linux/amd64 --load -t "geofence-console:$v" "$wt/console"
   git -C "$ROOT" worktree remove --force "$wt"
 }
