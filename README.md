@@ -1,12 +1,12 @@
 # Geofence alerting — live positions, restricted-zone alerts, air-gapped delivery
 
 Java 21 / Spring Boot 3.5 / PostgreSQL 16 backend (2 instances), React 18 + TypeScript (strict) + MapLibre console,
-nginx load balancer, delivered as an offline Docker bundle. Contract: `api/openapi.yaml` (1.0.0).
+nginx load balancer, delivered as an offline Docker bundle. Contract: `api/openapi.yaml` (1.1.0).
 
 ## Run
 * **Offline (target):** see [INSTALL.md](INSTALL.md). Five commands, port 8080.
 * **Online (developer):** `cd backend && mvn verify` (unit + integration tests, needs Docker for Testcontainers; report in
-  `backend/target/surefire-reports`). `cd console && npm ci && npm run build`. Bundle: `scripts/build-bundle.sh 1.0.0`.
+  `backend/target/surefire-reports`). `cd console && npm ci && npm run build`. Bundle: `scripts/build-bundle.sh 1.1.0`.
 * **Feed:** `FEED_PASSWORD=... python3 tools/replay.py --base-url http://localhost:8080 --speed max`
 
 ### Run locally (no Docker, local PostgreSQL 15+)
@@ -43,10 +43,10 @@ on (re)connect and every 30 s. Zones: loaded at start-up from `zones.geojson`, p
 | `controller` | REST endpoints: role check, parameter parsing, one service call, entity → DTO. No data access. |
 | `service` | Transaction boundaries and business logic (`IngestService`, `AlertService`, pure `PositionPlanner`, `AlertCommands`, `ReportParser`), live stream (`LiveHub`, `LivePoller`). |
 | `repository` | All database access. Explicit SQL (`JdbcTemplate`) where a rule depends on it: set-based ingest with `ON CONFLICT` (R1), `FOR UPDATE` row locks (R2, R4), guarded status updates. Spring Data JPA for the read-only lists (`AlertAuditRepository`, `RejectedLineRepository`). |
-| `entity` | JPA `@Entity` classes, one per table: `Report`, `AssetPosition`, `Alert`, `AlertAudit`, `RejectedLine`, `IngestCounter`, `AppSecret`. |
+| `entity` | JPA `@Entity` classes, one per table: `Report`, `AssetPosition`, `Alert`, `AlertAudit`, `RejectedLine`, `IngestCounter`, `AppSecret`, `BackfillProgress`. |
 | `dto` | Request/response records that follow `api/openapi.yaml`. |
 | `model` | Domain values that are not tables: parsed `PositionReport`, `ParsedLine`, `Zone`, `Polygon`, `ZoneIndex`, enums. |
-| `config`, `security`, `web`, `tools` | Configuration and zone loading; bearer tokens; problem+json, request ids; the `migrate` one-shot mode. |
+| `config`, `security`, `web`, `tools` | Configuration and zone loading; bearer tokens; problem+json, request ids; the `migrate`/`backfill` one-shot modes. |
 
 Configuration is `application.properties` (all environments) plus `application-local.properties` (profile `local`).
 `spring.jpa.hibernate.ddl-auto=validate`: at start-up Hibernate checks every entity against the Flyway-migrated schema
@@ -70,7 +70,7 @@ that Hibernate cannot generate. Writes stay in explicit SQL rather than JPA `sav
 2. **Row lock per asset in sorted order + pure planner** instead of SERIALIZABLE (retry storms at 2,000 lines/s) or a single-writer queue/broker (extra component to operate).
 3. **Audit by trigger** instead of service code: no code path — including a future one — can change state without an audit row.
 4. **Live updates via DB polling with overlap + idempotent client merge** instead of Kafka/Redis pub-sub (new component) or LISTEN/NOTIFY (8 kB payload limit, PostgreSQL-only, lost on reconnect). Cost: ≤0.5 s latency and some re-sent rows.
-5. **Schema changes only through a one-shot `migrate` container with explicit targets** instead of Flyway-on-startup: makes every schema step an explicit, operator-controlled action, which a rolling (one instance at a time) upgrade needs.
+5. **Schema changes only through a one-shot `migrate` container with explicit targets** instead of Flyway-on-startup: makes the CR-1 expand/contract steps operator-controlled and keeps v1.0.0 restartable after V3.
 
 Also: zones in Java (12 polygons; no PostGIS → portable), stateless HMAC tokens with the key shared via DB, no basemap (nothing external).
 
@@ -90,7 +90,7 @@ Also: zones in Java (12 polygons; no PostGIS → portable), stateless HMAC token
 | assetId: lowercase, spaces, `<script>`, SQL/path injection, 200 chars, `AST-éè` | 30 | INVALID_FIELD; never trimmed/uppercased; stored as data, never rendered as HTML |
 | reportId > 64 chars | yes | INVALID_FIELD |
 | headingDeg 360.0, speedKn -1, extra `altM`/`meta` | 36 / 2 / 144 | optional fields kept as received; unknown fields ignored |
-| source `XYZ-9` / null | 72 / 145 | stored as received |
+| source `XYZ-9` / null | 72 / 145 | stored; CR-1 → UNKNOWN |
 | **Z-08 crosses the 180° meridian** | 1 | naive reading = 358°-wide polygon covering almost everything; loader unwraps longitudes |
 | Z-02 clockwise outer ring (RFC 7946) | 1 | accepted (even-odd test ignores winding), logged |
 | Z-03 hole, Z-06 MultiPolygon, Z-04/Z-05 overlap, Z-11 ~3 km | — | hole excluded (its edge counts as inside), each part counts, overlapping zones each raise their own alert; Z-11 can be "jumped over" between reports — no interpolation per the rule |
@@ -101,6 +101,7 @@ Also: zones in Java (12 polygons; no PostGIS → portable), stateless HMAC token
   parallel clients — 20 parallel deliveries → exactly 3 of 3 rows; 20 parallel opens → 1 active alert, 1 OPENED audit; 20
   parallel claims → exactly 1 winner; audit UPDATE refused; illegal transition refused; re-entry after resolve opens a new alert.
   Pure core (geometry incl. antimeridian/hole, planner, tokens, PBKDF2) compiled and checked with `javac`. Console: `tsc` strict + build clean.
+  CR-1 rehearsed on 2 M rows with a live writer: V3 50 ms, backfill 80 k rows/s, V4 0.8 s, V5 0.3 s, V6 43 ms, 0 NULLs, 188 k concurrent writes OK.
 * **To produce on your laptop before submitting** (fill in): ingest lines/s at `--speed max`, 4 connections
   (`ingest_lines_total`, replay output); viewport p95 (`ab`/`hey`/python loop on `/api/v1/assets?bbox=…`, plus
   `EXPLAIN ANALYZE`); frontend profile at `--speed 5` (footer shows longest main-thread task; Chrome Performance panel);
@@ -111,7 +112,8 @@ PostgreSQL-specific: partial unique index (R3) → MariaDB: generated column `ac
 with UNIQUE(asset_id, zone_id, active_key) (NULLs don't collide). `ON CONFLICT DO NOTHING RETURNING` → `INSERT IGNORE` then read
 back the ids of this batch (or per-row upsert); `unnest` array binds → multi-row VALUES. `FOR UPDATE` row locks, triggers
 (audit, append-only via SIGNAL), CHECKs (MariaDB ≥10.2 enforces them) all exist. Gap-locking under REPEATABLE READ can cause more
-deadlocks → use READ COMMITTED; retries already exist. `COLLATE "C"` → `utf8mb4_bin`.
+deadlocks → use READ COMMITTED; retries already exist. `COLLATE "C"` → `utf8mb4_bin`. CR-1: MariaDB adds a nullable column
+instantly (10.3+ INSTANT); NOT NULL needs a rebuild → use `ALTER … ALGORITHM=INPLACE, LOCK=NONE` or gh-ost/pt-osc.
 `clock_timestamp()` → `NOW(6)`/`SYSDATE(6)`.
 
 ## Building inside the air gap (half page)
@@ -121,7 +123,7 @@ and npm registry pre-filled from `mvn dependency:go-offline` and `npm ci` lockfi
 only at those mirrors (settings.xml mirrorOf=*, .npmrc registry=). Patching: on the connected side, bump pins, run the full
 test suite and a vulnerability scan (Trivy offline DB), produce a signed bundle + SBOM + SHA256SUMS; carry it across the gap
 through the approved transfer process; verify signatures/hashes inside; promote through the internal registry; deploy with
-a rolling, one-instance-at-a-time procedure. Base-image OS patches follow the same path on a fixed cadence plus emergency lane.
+the same rolling procedure as CR-1. Base-image OS patches follow the same path on a fixed cadence plus emergency lane.
 
 ## Limitations / incomplete
 * Not executed end-to-end in my build environment (no Docker daemon, Maven Central blocked): Spring wiring, the Testcontainers
