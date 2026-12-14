@@ -9,7 +9,7 @@ import org.flywaydb.core.api.output.MigrateResult;
 /**
  * APP_MODE=migrate: apply versioned migrations up to APP_MIGRATE_TARGET ("latest" or a version
  * such as 3) and exit. Kept out of the server so a schema step is always an explicit, separately
- * verifiable operator action (rolling upgrades).
+ * verifiable operator action (rolling upgrades, docs/CR-1.md).
  */
 public final class MigrateMain {
 

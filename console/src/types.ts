@@ -10,7 +10,8 @@ export interface AssetPosition {
   assetId: string; kind?: string | null; reportId: string; observedAt: string; lat: number; lon: number;
   speedKn?: number | null; headingDeg?: number | null; source?: string | null;
 }
-export interface TrackPoint { reportId: string; observedAt: string; lat: number; lon: number; source?: string | null }
+export type SourceType = 'SATELLITE' | 'GROUND' | 'MOBILE' | 'UNKNOWN';
+export interface TrackPoint { reportId: string; observedAt: string; lat: number; lon: number; source?: string | null; sourceType: SourceType }
 export interface Alert {
   alertId: string; assetId: string; zoneId: string; status: AlertStatus; openedAt: string;
   triggerReportId: string; triggerObservedAt?: string; claimedBy?: string | null; claimedAt?: string | null;

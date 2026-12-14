@@ -8,7 +8,7 @@ import java.time.Instant;
 import org.hibernate.annotations.Immutable;
 
 /**
- * Table {@code report} (V1): the track of every asset. The primary key
+ * Table {@code report} (V1, source_type since V3/CR-1): the track of every asset. The primary key
  * on report_id is what makes a re-delivered report a duplicate (R1). Rows are inserted in bulk by
  * IngestRepository ({@code INSERT ... ON CONFLICT DO NOTHING}) and never changed afterwards.
  */
@@ -45,6 +45,10 @@ public class Report {
     @Column(name = "source", length = 64)
     private String source;
 
+    /** CR-1: SATELLITE, GROUND, MOBILE or UNKNOWN, derived from source. */
+    @Column(name = "source_type", length = 16)
+    private String sourceType;
+
     @Column(name = "received_at", nullable = false)
     private Instant receivedAt;
 
@@ -52,12 +56,13 @@ public class Report {
         // for JPA
     }
 
-    public Report(String reportId, Instant observedAt, double lat, double lon, String source) {
+    public Report(String reportId, Instant observedAt, double lat, double lon, String source, String sourceType) {
         this.reportId = reportId;
         this.observedAt = observedAt;
         this.lat = lat;
         this.lon = lon;
         this.source = source;
+        this.sourceType = sourceType;
     }
 
     public String getReportId() { return reportId; }
@@ -69,5 +74,6 @@ public class Report {
     public Double getSpeedKn() { return speedKn; }
     public Double getHeadingDeg() { return headingDeg; }
     public String getSource() { return source; }
+    public String getSourceType() { return sourceType; }
     public Instant getReceivedAt() { return receivedAt; }
 }
