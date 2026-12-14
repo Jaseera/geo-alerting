@@ -39,8 +39,8 @@ public class IngestRepository {
             return Set.of();
         }
         String sql = """
-                INSERT INTO report (report_id, asset_id, observed_at, lat, lon, kind, speed_kn, heading_deg, source)
-                SELECT u.*
+                INSERT INTO report (report_id, asset_id, observed_at, lat, lon, kind, speed_kn, heading_deg, source, source_type)
+                SELECT u.*, report_source_type(u.source)
                 FROM unnest(?::varchar[], ?::varchar[], ?::timestamptz[], ?::float8[], ?::float8[],
                             ?::varchar[], ?::float8[], ?::float8[], ?::varchar[])
                      AS u(report_id, asset_id, observed_at, lat, lon, kind, speed_kn, heading_deg, source)
