@@ -95,6 +95,23 @@ services:
     read_only: true
     tmpfs: [/tmp]
 
+  backfill:
+    profiles: [tools]
+    image: geofence-api:${TOOLS_VERSION:-1.1.0}
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      APP_MODE: backfill
+      BACKFILL_CHUNK: ${BACKFILL_CHUNK:-5000}
+      BACKFILL_MAX_ROWS_PER_SEC: ${BACKFILL_MAX_ROWS_PER_SEC:-20000}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/geofence
+      SPRING_DATASOURCE_USERNAME: geofence
+      DB_PASSWORD_FILE: /run/dbsecret/password
+    volumes: [dbsecret:/run/dbsecret:ro]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+
 secrets:
   users.json:
     file: ./secrets/users.json
