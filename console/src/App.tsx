@@ -183,6 +183,7 @@ function AssetDetail({ assetId, onClose }: { assetId: string; onClose: () => voi
           <dt>Kind</dt><dd>{pos.kind ?? '—'}</dd>
           <dt>Speed / heading</dt><dd>{pos.speedKn ?? '—'} kn / {pos.headingDeg ?? '—'}°</dd>
           <dt>Source</dt><dd>{pos.source ?? '—'}</dd>
+          <dt>Source type</dt><dd>{track.find((t) => t.reportId === pos.reportId)?.sourceType ?? track[track.length - 1]?.sourceType ?? '—'}</dd>
           <dt>Report</dt><dd>{pos.reportId}</dd>
           <dt>Recent track</dt><dd>{track.length} points in the last 10 minutes</dd>
         </dl>
