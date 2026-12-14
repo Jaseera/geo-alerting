@@ -47,19 +47,21 @@ public class AssetRepository {
                 assetId).stream().findFirst();
     }
 
-    /** Stored reports of one asset, oldest observedAt first. */
-    public List<Report> track(String assetId, Instant from, Instant to, int limit) {
+    /** Stored reports of one asset, oldest observedAt first. source_type is derived on the fly for
+     *  rows the CR-1 backfill has not reached yet, so the answer is the same before and after it. */
+    public List<Report> track(String assetId, Instant from, Instant to, String sourceType, int limit) {
         StringBuilder sql = new StringBuilder("""
-                SELECT report_id, observed_at, lat, lon, source
+                SELECT report_id, observed_at, lat, lon, source, coalesce(source_type, report_source_type(source)) AS st
                 FROM report WHERE asset_id = ?""");
         List<Object> args = new ArrayList<>(List.of(assetId));
         if (from != null) { sql.append(" AND observed_at >= ?"); args.add(Timestamp.from(from)); }
         if (to != null) { sql.append(" AND observed_at <= ?"); args.add(Timestamp.from(to)); }
+        if (sourceType != null) { sql.append(" AND coalesce(source_type, report_source_type(source)) = ?"); args.add(sourceType); }
         sql.append(" ORDER BY observed_at, report_id LIMIT ?");
         args.add(limit);
         return jdbc.query(sql.toString(), (rs, n) -> new Report(rs.getString("report_id"),
                 rs.getTimestamp("observed_at").toInstant(), rs.getDouble("lat"), rs.getDouble("lon"),
-                rs.getString("source")), args.toArray());
+                rs.getString("source"), rs.getString("st")), args.toArray());
     }
 
     /** Compact rows for the live stream: [assetId, lat, lon, headingDeg, observedAtMs, kind]. */

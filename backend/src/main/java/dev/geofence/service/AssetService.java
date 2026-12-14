@@ -31,8 +31,8 @@ public class AssetService {
     }
 
     @Transactional(readOnly = true)
-    public List<Report> track(String assetId, Instant from, Instant to, int limit) {
+    public List<Report> track(String assetId, Instant from, Instant to, String sourceType, int limit) {
         one(assetId);   // 404 for unknown assets
-        return repo.track(assetId, from, to, limit);
+        return repo.track(assetId, from, to, sourceType, limit);
     }
 }

@@ -52,10 +52,14 @@ public class AssetController {
     public BoundedList<TrackPointResponse> track(HttpServletRequest req, @PathVariable String assetId,
                                      @RequestParam(required = false) String from,
                                      @RequestParam(required = false) String to,
-                                     @RequestParam(required = false) String limit) {
+                                     @RequestParam(required = false) String limit,
+                                     @RequestParam(required = false) String sourceType) {
         Auth.require(req, Role.OPERATOR, Role.SUPERVISOR);
         int n = Limits.parse(limit, 500, 5000);
-        List<Report> rows = service.track(assetId, instant("from", from), instant("to", to), n + 1);
+        if (sourceType != null && !java.util.Set.of("SATELLITE", "GROUND", "MOBILE", "UNKNOWN").contains(sourceType)) {
+            throw new ApiException(ProblemCode.VALIDATION_FAILED, "sourceType must be SATELLITE, GROUND, MOBILE or UNKNOWN");
+        }
+        List<Report> rows = service.track(assetId, instant("from", from), instant("to", to), sourceType, n + 1);
         boolean truncated = rows.size() > n;
         return new BoundedList<>((truncated ? rows.subList(0, n) : rows).stream().map(TrackPointResponse::from).toList(),
                 truncated);
