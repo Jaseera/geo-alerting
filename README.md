@@ -6,7 +6,7 @@ nginx load balancer, delivered as an offline Docker bundle. Contract: `api/opena
 ## Run
 * **Offline (target):** see [INSTALL.md](INSTALL.md). Five commands, port 8080.
 * **Online (developer):** `cd backend && mvn verify` (unit + integration tests, needs Docker for Testcontainers; report in
-  `backend/target/surefire-reports`). `cd console && npm ci && npm run build`. Bundle: `scripts/build-bundle.sh 1.1.0`.
+  `backend/target/surefire-reports`; a recorded run is in [docs/evidence/test-report.md](docs/evidence/test-report.md)). `cd console && npm ci && npm run build`. Bundle: `scripts/build-bundle.sh 1.1.0`.
 * **Feed:** `FEED_PASSWORD=... python3 tools/replay.py --base-url http://localhost:8080 --speed max`
 
 ### Run locally (no Docker, local PostgreSQL 15+)
@@ -97,15 +97,23 @@ Also: zones in Java (12 polygons; no PostGIS → portable), stateless HMAC token
 | Arrival-order dependence | — | an entry seen only through a late report raises nothing (by rule R2); the alert set depends on arrival order, triggerReportId records why |
 
 ## Evidence
-* **Verified in the build environment** (no Docker/Maven Central there): schema + every rule's SQL run against PostgreSQL 16 with
-  parallel clients — 20 parallel deliveries → exactly 3 of 3 rows; 20 parallel opens → 1 active alert, 1 OPENED audit; 20
-  parallel claims → exactly 1 winner; audit UPDATE refused; illegal transition refused; re-entry after resolve opens a new alert.
-  Pure core (geometry incl. antimeridian/hole, planner, tokens, PBKDF2) compiled and checked with `javac`. Console: `tsc` strict + build clean.
-  CR-1 rehearsed on 2 M rows with a live writer: V3 50 ms, backfill 80 k rows/s, V4 0.8 s, V5 0.3 s, V6 43 ms, 0 NULLs, 188 k concurrent writes OK.
-* **To produce on your laptop before submitting** (fill in): ingest lines/s at `--speed max`, 4 connections
-  (`ingest_lines_total`, replay output); viewport p95 (`ab`/`hey`/python loop on `/api/v1/assets?bbox=…`, plus
-  `EXPLAIN ANALYZE`); frontend profile at `--speed 5` (footer shows longest main-thread task; Chrome Performance panel);
-  axe DevTools + keyboard-only walkthrough; `mvn verify` report.
+Measured on a developer laptop (Windows 11, Java 21, Docker 29.10.1). Full output, commands and query plans:
+[docs/evidence/performance.md](docs/evidence/performance.md) and [docs/evidence/test-report.md](docs/evidence/test-report.md).
+
+| What | Target | Measured |
+|---|---|---|
+| Automated tests (`mvn verify`) | every rule tested, in parallel | **23 / 23 pass**: 15 unit + 8 in `RulesIT`, which runs **two instances** on one PostgreSQL 16 and sends requests in parallel to both |
+| Ingest, `replay.py --speed max`, 4 connections, empty database | ≥ 2,000 lines/s | **10,314 lines/s**, 225,748 lines in 21.9 s, 0 HTTP errors, 0 re-sent batches |
+| Second replay of the same feed (R1 at full scale) | nothing changes | **0 accepted**, 224,874 duplicates, 874 rejected; 3,000 assets, 253 alerts |
+| Viewport `GET /api/v1/assets?bbox=`, 500 random viewports, 264–1,000 matches | p95 ≤ 100 ms | **p95 25.9 ms** (p50 18.2 ms), measured over HTTP; the SQL itself is 2.5 ms (`EXPLAIN ANALYZE`) |
+| Console, 3,000 assets at `--speed 5` (≈ 1,500 updates/s), panning and zooming | no task > 200 ms | longest main-thread task **161 ms**, 0 over 200 ms (footer `PerformanceObserver('longtask')`) |
+| New-alert announcements | do not flood a screen reader | 1 alert → one message; 5 alerts at once → **one** message, 5 s apart; off → nothing announced; toggle reachable and operable by keyboard |
+| CR-1 rehearsal, 2 M rows with a live writer | no downtime, no long lock | V3 50 ms, backfill ≈ 80 k rows/s, V4 0.8 s, V5 0.3 s, V6 43 ms, 0 NULLs, 188 k concurrent writes OK |
+
+Also run end to end against the running system (one instance, local PostgreSQL 17): all 22 seeded users sign in; role
+checks (401/403) for every endpoint group; R1–R6 and the full claim / release / resolve table, including 20 operators
+claiming one alert at the same moment (exactly one 200, nineteen 409); zone geometry (hole, two-part zone, overlapping
+zones, the zone crossing 180°, advisory zone); problem+json errors, `X-Request-Id` echo, list limits, 413/415.
 
 ## MariaDB / MySQL note
 PostgreSQL-specific: partial unique index (R3) → MariaDB: generated column `active_key = IF(status IN ('OPEN','CLAIMED'),1,NULL)`
@@ -126,14 +134,62 @@ through the approved transfer process; verify signatures/hashes inside; promote 
 the same rolling procedure as CR-1. Base-image OS patches follow the same path on a fixed cadence plus emergency lane.
 
 ## Limitations / incomplete
-* Not executed end-to-end in my build environment (no Docker daemon, Maven Central blocked): Spring wiring, the Testcontainers
-  suite, the images and the bundle must be built and run on your laptop — expect a few compile/wiring fixes.
-* Performance numbers above are to be measured on your laptop. Single-row hot spot: `asset_position` locks serialize batches that touch the same assets.
+* Ingest is limited by the per-asset row lock: batches that carry reports for the same assets wait for each other.
+* `asset_position` gets no HOT (in-place) updates, because every update changes indexed columns (`lat`, `lon`,
+  `updated_at`); the table grows to about 6 MB for 3,000 rows (206,916 updates in one replay). Harmless at this size; at larger
+  scale use a lower `fillfactor` and drive the live stream without an index on `updated_at`.
+* Not yet recorded: an axe DevTools scan and a full keyboard-only claim → resolve walkthrough with a screen reader.
+* The console's reconnect after a 30 s outage is implemented (back-off, watchdog, snapshot re-read) but its evidence is from
+  the code path, not a recorded browser run.
 * No Kubernetes manifests / CI pipeline (Could). Console has no basemap (not required). Token is kept in sessionStorage (XSS trade-off; CSP restricts to self).
 * Live stream: a transaction slower than the 3 s overlap window can be missed until the 30 s snapshot re-read.
 
 ## Effort
-_Fill in your real hours._
+About **7 hours** of focused work over 2 days (13–14 Dec 2026), with AI assistance throughout.
+
+| Area | Hours |
+|---|---|
+| Development with AI assistance: backend, rules R1–R6, console, and the CR-1 change (v1.1.0) | 4 |
+| Testing: automated tests, end-to-end checks, measurements and evidence | 2 |
+| Offline bundle: images, compose, INSTALL.md, release | 1 |
+
+**Hardest part:** the console's UI design. Getting the layout, map styling and alert panel right took several rounds of
+prompting the AI for UI changes and checking each result in the browser; generated UI code also compiled but failed at
+runtime twice (see the AI disclosure, cases 1 and 2), which only showed up when the map was checked in the browser.
+
+Deliberate trade-offs: no basemap, no Kubernetes or CI pipeline, live updates by database polling instead of a message
+broker (see the decisions and limitations above).
 
 ## AI-assisted development disclosure
-_Fill in honestly: tools used, how, at least three concrete cases where output was wrong and how you caught it, and any rules files given to an agent._
+**Tools.** Claude (Anthropic), used in two ways: as a coding agent in a sandboxed build environment (no Docker daemon,
+no Maven Central) for the first design and implementation, and as Claude Code on my laptop to build, run, test and fix the
+system against real PostgreSQL and Docker. Commits it helped write carry a `Co-Authored-By: Claude` trailer.
+
+**How.** I set the design constraints (rules in the database, no in-memory state across instances, no extra components,
+nothing fetched from another host), asked for code and tests per rule, and accepted changes only after running them:
+the unit and two-instance tests, an end-to-end script against the running API, full replays of the feed and checks in the
+browser. I read every migration and every rule-critical SQL statement myself.
+
+**Rules files.** None. No `CLAUDE.md`, `AGENTS.md` or similar instruction file was given to the agent; instructions were
+given in conversation.
+
+**Cases where the output was wrong, how I noticed, what I changed**
+1. **Zone outlines never drawn.** The generated map style used a data-driven `line-dasharray` to draw RESTRICTED zones
+   solid and ADVISORY zones dashed. TypeScript compiled it, but MapLibre rejects that expression at runtime, so the outline
+   layer was never added. Noticed as a console error while checking the map in the browser. Fixed by using two filtered
+   layers, one per class (`console/src/MapView.tsx`).
+2. **Zones sometimes missing on first load.** The code drew zones only if `map.isStyleLoaded()` was true, otherwise it
+   waited for the `load` event. `isStyleLoaded()` is briefly false while any GeoJSON source is parsing, and `load` never
+   fires twice, so zones that arrived in that window were never drawn. Noticed because three reloads showed 0 zone labels.
+   Fixed by testing whether the zones source exists, and verified with repeated reloads (12 labels each time).
+3. **Package restructure broke the code.** A generated script that rewrote imports used a comment-stripping regex
+   (`//.*` with dot-all) that swallowed whole files, so imports were missed; re-running it also renamed a new JPA entity
+   `Report` to the domain record's name `PositionReport`. Caught by the compiler and by reading the diff; the script was fixed,
+   the wrong renames reverted, and the build and all tests re-run.
+4. **Integration tests did not start on this laptop.** Testcontainers' Docker client asked for API version 1.32, which
+   Docker 29 refuses. The generated tests had never been run against a real daemon. Fixed with
+   `src/test/resources/docker-java.properties` (`api.version=1.44`).
+5. **Unverified claims in the documentation.** The README's evidence and limitation sections were written in the
+   sandbox, before anything had run on real infrastructure, and stated targets rather than measurements. An early ingest
+   figure (≈ 23,000 lines/s) was also taken on a database that already held part of the feed; re-measured on an empty
+   database it is 10,314 lines/s, which is the number reported above.
