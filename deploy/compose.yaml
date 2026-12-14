@@ -1,4 +1,4 @@
-# Fixed project name: a later release bundle addresses the SAME containers and volume,
+# Fixed project name: the v1.0.0 and v1.1.0 bundles address the SAME containers and volume,
 # which is what makes a one-instance-at-a-time upgrade possible from the new bundle directory.
 name: geofence
 
@@ -47,7 +47,7 @@ services:
 
   api1:
     <<: *api
-    image: geofence-api:${API1_VERSION:-1.0.0}
+    image: geofence-api:${API1_VERSION:-1.1.0}
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/geofence
       SPRING_DATASOURCE_USERNAME: geofence
@@ -58,7 +58,7 @@ services:
 
   api2:
     <<: *api
-    image: geofence-api:${API2_VERSION:-1.0.0}
+    image: geofence-api:${API2_VERSION:-1.1.0}
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/geofence
       SPRING_DATASOURCE_USERNAME: geofence
@@ -68,7 +68,7 @@ services:
       INSTANCE_NAME: api2
 
   console:
-    image: geofence-console:${CONSOLE_VERSION:-1.0.0}
+    image: geofence-console:${CONSOLE_VERSION:-1.1.0}
     restart: unless-stopped
     ports: ["8080:8080"]
     depends_on: [api1, api2]
@@ -80,7 +80,7 @@ services:
   # One-shot tools (profile "tools": never started by "up").
   migrate:
     profiles: [tools]
-    image: geofence-api:${TOOLS_VERSION:-1.0.0}
+    image: geofence-api:${TOOLS_VERSION:-1.1.0}
     # "run migrate" starts the database first (and waits for it) on a fresh install.
     depends_on:
       db: { condition: service_healthy }
@@ -94,7 +94,6 @@ services:
     security_opt: [no-new-privileges:true]
     read_only: true
     tmpfs: [/tmp]
-
 
 secrets:
   users.json:
