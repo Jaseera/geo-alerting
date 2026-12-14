@@ -7,6 +7,26 @@ import { perf } from './perf';
 
 type User = { username: string; role: string };
 
+/** Small inline icons (no icon font or sprite is fetched). Decorative: always aria-hidden. */
+const ICONS = {
+  bell: 'M10 2.5a5 5 0 0 0-5 5v2.8l-1.4 2.6a.7.7 0 0 0 .6 1.1h11.6a.7.7 0 0 0 .6-1.1L15 10.3V7.5a5 5 0 0 0-5-5Zm-2 13a2 2 0 0 0 4 0',
+  bellOff: 'M3 3l14 14M6.2 4.6A5 5 0 0 1 15 7.5v2.8l.9 1.7M13.5 14H4.2a.7.7 0 0 1-.6-1.1L5 10.3V7.5M8 15.5a2 2 0 0 0 4 0',
+  logout: 'M8 3.5H5a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 5 16.5h3M12.5 13.5 16 10l-3.5-3.5M16 10H8',
+  pin: 'M10 17.5s5.5-5 5.5-9.5a5.5 5.5 0 0 0-11 0c0 4.5 5.5 9.5 5.5 9.5Zm0-7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
+  user: 'M10 10a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 10 10Zm-6 6.5c.6-3 3.1-4.5 6-4.5s5.4 1.5 6 4.5',
+  clock: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm0-10.5V10l2.5 1.5',
+  shield: 'M10 2.5 4 5v4.5c0 3.8 2.6 6.7 6 8 3.4-1.3 6-4.2 6-8V5l-6-2.5Z',
+  layers: 'M10 3 2.5 7 10 11l7.5-4L10 3Zm-7.5 7L10 14l7.5-4M2.5 13 10 17l7.5-4',
+  check: 'M4 10.5 8 14.5 16 6',
+} as const;
+function Icon({ name, size = 16 }: { name: keyof typeof ICONS; size?: number }): JSX.Element {
+  return (
+    <svg className="icon" viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" focusable="false">
+      <path d={ICONS[name]} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function App(): JSX.Element {
   const [user, setUser] = useState<User | null>(() => { const u = sessionStorage.getItem('user'); return u && getToken() ? (JSON.parse(u) as User) : null; });
   const logout = useCallback(() => { setToken(null); sessionStorage.removeItem('user'); setUser(null); }, []);
@@ -28,15 +48,32 @@ function Login({ onLogin }: { onLogin: (u: User) => void }): JSX.Element {
     } catch { setError('Sign-in failed: check the username and password.'); } finally { setBusy(false); }
   }
   return (
-    <main className="login">
-      <h1>Zone console</h1>
-      <form onSubmit={submit} aria-describedby={error ? 'login-err' : undefined}>
-        <label htmlFor="u">Username</label><input id="u" name="username" autoComplete="username" required />
-        <label htmlFor="p">Password</label><input id="p" name="password" type="password" autoComplete="current-password" required />
-        {error && <p id="login-err" role="alert" className="error">{error}</p>}
-        <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
-    </main>
+    <div className="login-page">
+      <aside className="login-hero" aria-hidden="true">
+        <div className="login-hero-brand"><span className="brand-mark" /><span>Zone console</span></div>
+        <div className="login-hero-copy">
+          <p className="login-hero-title">Asset tracking and geofence monitoring</p>
+          <ul>
+            <li><Icon name="pin" />Live positions for every tracked asset</li>
+            <li><Icon name="shield" />Instant alerts on restricted-zone entry</li>
+            <li><Icon name="check" />Claim, hand over and resolve with a full audit trail</li>
+          </ul>
+        </div>
+        <div className="login-hero-foot">Operations console</div>
+      </aside>
+      <main className="login">
+        <div className="login-card">
+          <div className="login-brand"><span className="brand-mark" aria-hidden="true" /><h1>Zone console</h1></div>
+          <p className="login-sub">Sign in to monitor live positions and restricted-zone alerts.</p>
+          <form onSubmit={submit} aria-describedby={error ? 'login-err' : undefined}>
+            <label htmlFor="u">Username</label><input id="u" name="username" autoComplete="username" required />
+            <label htmlFor="p">Password</label><input id="p" name="password" type="password" autoComplete="current-password" required />
+            {error && <p id="login-err" role="alert" className="error">{error}</p>}
+            <button type="submit" className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          </form>
+        </div>
+      </main>
+    </div>
   );
 }
 
@@ -48,6 +85,7 @@ function Console({ user, onLogout }: { user: User; onLogout: () => void }): JSX.
   const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => startLive(getToken()!), []);
+  let activeAlerts = 0; for (const a of alerts.values()) if (a.status !== 'RESOLVED') activeAlerts++;
   useEffect(() => { void api<{ items: ZoneDto[] }>('/api/v1/zones').then((r) => setZones(r.items)); }, []);
 
   // New-alert announcements, batched: at most one message every 5 s so a screen reader is not flooded.
@@ -67,20 +105,24 @@ function Console({ user, onLogout }: { user: User; onLogout: () => void }): JSX.
     <div className="app">
       <a href="#alerts-panel" className="skip">Skip to alerts</a>
       <header>
-        <h1>Zone console</h1>
+        <div className="brand"><span className="brand-mark" aria-hidden="true" /><h1>Zone console</h1></div>
         <ConnectionBadge />
-        <span className="who">Signed in as <strong>{user.username}</strong> ({user.role})</span>
-        <button onClick={() => setMuted((m) => !m)} aria-pressed={muted}>{muted ? 'Announcements off' : 'Announcements on'}</button>
-        <button onClick={onLogout}>Sign out</button>
+        <span className="header-sep" aria-hidden="true" />
+        <span className="user-chip">
+          <span className="avatar" aria-hidden="true">{user.username.slice(0, 2).toUpperCase()}</span>
+          <span className="who"><span className="sr-only">Signed in as </span><strong>{user.username}</strong><span className="role">{user.role}</span></span>
+        </span>
+        <button className="ghost" onClick={() => setMuted((m) => !m)} aria-pressed={muted}><Icon name={muted ? 'bellOff' : 'bell'} />{muted ? 'Announcements off' : 'Announcements on'}</button>
+        <button className="ghost" onClick={onLogout}><Icon name="logout" />Sign out</button>
       </header>
       <div className="live-region" aria-live="polite" role="status">{announcement}</div>
       <main className="layout">
         <MapView zones={zones} selected={selected} track={useTrack(selected)} onSelect={setSelected} />
-        <aside>
+        <aside className="side">
           {selected && <AssetDetail assetId={selected} onClose={() => setSelected(null)} />}
           <div role="tablist" aria-label="Side panel">
-            <button role="tab" aria-selected={tab === 'alerts'} aria-controls="alerts-panel" onClick={() => setTab('alerts')}>Alerts</button>
-            <button role="tab" aria-selected={tab === 'occupancy'} aria-controls="occ-panel" onClick={() => setTab('occupancy')}>Zone occupancy</button>
+            <button role="tab" aria-selected={tab === 'alerts'} aria-controls="alerts-panel" onClick={() => setTab('alerts')}><Icon name="shield" />Alerts<span className="tab-count">{activeAlerts}</span></button>
+            <button role="tab" aria-selected={tab === 'occupancy'} aria-controls="occ-panel" onClick={() => setTab('occupancy')}><Icon name="layers" />Zone occupancy</button>
           </div>
           {tab === 'alerts' ? <AlertPanel user={user} zones={zones} onSelectAsset={setSelected} /> : <OccupancyPanel onSelectAsset={setSelected} />}
         </aside>
@@ -129,7 +171,10 @@ function AssetDetail({ assetId, onClose }: { assetId: string; onClose: () => voi
   }, [assetId]);
   return (
     <section className="detail" aria-labelledby="detail-h">
-      <h2 id="detail-h">Asset {assetId}</h2>
+      <div className="detail-head">
+        <span className={`detail-icon ${pos?.kind === 'AIR' ? 'air' : 'surface'}`} aria-hidden="true"><Icon name="pin" size={18} /></span>
+        <div><div className="detail-kicker">Selected asset</div><h2 id="detail-h">Asset {assetId}</h2></div>
+      </div>
       <button className="close" onClick={onClose} aria-label="Close asset detail">×</button>
       {pos ? (
         <dl>
@@ -179,6 +224,11 @@ function AlertPanel({ user, zones, onSelectAsset }: { user: User; zones: ZoneDto
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [resolving, setResolving] = useState<Alert | null>(null);
   const [filter, setFilter] = useState<'active' | 'mine'>('active');
+  let open = 0; let claimed = 0; let mineCount = 0;
+  for (const a of alerts.values()) {
+    if (a.status === 'OPEN') open++;
+    else if (a.status === 'CLAIMED') { claimed++; if (a.claimedBy === user.username) mineCount++; }
+  }
   const list = [...alerts.values()]
     .filter((a) => a.status !== 'RESOLVED' && (filter === 'active' || a.claimedBy === user.username))
     .sort((a, b) => Number(a.alertId) - Number(b.alertId));
@@ -194,24 +244,40 @@ function AlertPanel({ user, zones, onSelectAsset }: { user: User; zones: ZoneDto
 
   return (
     <section id="alerts-panel" role="tabpanel" aria-labelledby="alerts-h" tabIndex={-1}>
+      <div className="summary" aria-label="Alert summary">
+        <div className="tile open"><span className="tile-value">{open}</span><span className="tile-label">Open</span></div>
+        <div className="tile claimed"><span className="tile-value">{claimed}</span><span className="tile-label">Claimed</span></div>
+        <div className="tile mine"><span className="tile-value">{mineCount}</span><span className="tile-label">Mine</span></div>
+      </div>
+      <div className="panel-head">
       <h2 id="alerts-h">Alerts ({list.length})</h2>
       <fieldset className="filter"><legend className="sr-only">Show</legend>
         <label><input type="radio" name="f" checked={filter === 'active'} onChange={() => setFilter('active')} /> All open and claimed</label>
         <label><input type="radio" name="f" checked={filter === 'mine'} onChange={() => setFilter('mine')} /> Mine</label>
       </fieldset>
+      </div>
       <ul className="alerts">
         {list.map((a) => {
           const mine = a.claimedBy === user.username; const sup = user.role === 'SUPERVISOR';
           const label = `alert ${a.alertId}, ${a.assetId} in ${zoneName(zones, a.zoneId)}`;
           return (
             <li key={a.alertId} className={`alert ${a.status.toLowerCase()}`}>
-              <div><strong>{a.status}</strong> · #{a.alertId} · <button className="link" onClick={() => onSelectAsset(a.assetId)} aria-label={`Show ${a.assetId} on map`}>{a.assetId}</button> in {a.zoneId} {zoneName(zones, a.zoneId)}</div>
-              <div className="meta">Opened {a.openedAt.slice(11, 19)} UTC · owner: {a.claimedBy ?? 'none'}</div>
-              <div className="meta"><PresenceTag inside={isInside(a)} /></div>
+              <div className="alert-top">
+                <strong className={`status ${a.status.toLowerCase()}`}>{a.status}</strong>
+                <span className="alert-id">#{a.alertId}</span>
+                <span className="alert-time"><Icon name="clock" size={13} />Opened {a.openedAt.slice(11, 19)} UTC</span>
+              </div>
+              <div className="alert-title"><button className="link asset-link" onClick={() => onSelectAsset(a.assetId)} aria-label={`Show ${a.assetId} on map`}>{a.assetId}</button> in <span className="zone-ref">{a.zoneId}</span> {zoneName(zones, a.zoneId)}</div>
+              <div className="alert-foot">
+              <div className="alert-facts">
+                <PresenceTag inside={isInside(a)} />
+                <span className={`owner${a.claimedBy ? ' set' : ''}`}><Icon name="user" size={13} />owner: {a.claimedBy ?? 'none'}</span>
+              </div>
               <div className="actions">
-                {a.status === 'OPEN' && <button onClick={() => void command(a, 'claim')} aria-label={`Claim ${label}`}>Claim</button>}
+                {a.status === 'OPEN' && <button onClick={() => void command(a, 'claim')} className="primary" aria-label={`Claim ${label}`}>Claim</button>}
                 {a.status === 'CLAIMED' && (mine || sup) && <button onClick={() => void command(a, 'release')} aria-label={`Release ${label}`}>Release</button>}
                 {a.status === 'CLAIMED' && (mine || sup) && <button onClick={() => setResolving(a)} aria-label={`Resolve ${label}`}>Resolve…</button>}
+              </div>
               </div>
               {messages[a.alertId] && <p className="msg" role="status">{messages[a.alertId]}</p>}
             </li>
@@ -253,9 +319,9 @@ function ResolveDialog({ alert, onClose }: { alert: Alert; onClose: (msg?: strin
         <h2 id="rd-h">Resolve alert #{alert.alertId} ({alert.assetId})</h2>
         <label htmlFor="note">Resolution note (1–500 characters)</label>
         <textarea id="note" value={note} maxLength={500} required onChange={(e) => setNote(e.target.value)} aria-describedby="note-count note-err" rows={4} />
-        <div id="note-count">{note.length}/500</div>
+        <div id="note-count" className="meta">{note.length}/500</div>
         {error && <p id="note-err" role="alert" className="error">{error}</p>}
-        <div className="actions"><button type="submit">Resolve</button><button type="button" onClick={() => onClose()}>Cancel</button></div>
+        <div className="actions"><button type="submit" className="primary">Resolve</button><button type="button" onClick={() => onClose()}>Cancel</button></div>
       </form>
     </dialog>
   );
@@ -272,8 +338,8 @@ function OccupancyPanel({ onSelectAsset }: { onSelectAsset: (id: string) => void
         <tbody>
           {rows.map((z) => (
             <tr key={z.zoneId}>
-              <th scope="row">{z.zoneId} {z.name}</th><td>{z.zoneClass}</td>
-              <td>{z.assetIds.length === 0 ? 'none' : z.assetIds.slice(0, 50).map((id) => <button key={id} className="link" onClick={() => onSelectAsset(id)}>{id}</button>)}{z.assetIds.length > 50 && ` and ${z.assetIds.length - 50} more`}</td>
+              <th scope="row"><span className="zone-ref">{z.zoneId}</span> {z.name} <span className="occ-count" aria-hidden="true">{z.assetIds.length}</span></th><td><span className={`cls ${z.zoneClass.toLowerCase()}`}>{z.zoneClass}</span></td>
+              <td>{z.assetIds.length === 0 ? <span className="none">none</span> : <div className="chips">{z.assetIds.slice(0, 50).map((id) => <button key={id} className="link chip" onClick={() => onSelectAsset(id)}>{id}</button>)}{z.assetIds.length > 50 && <span className="more">{` and ${z.assetIds.length - 50} more`}</span>}</div>}</td>
             </tr>
           ))}
         </tbody>
